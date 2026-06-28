@@ -1,5 +1,6 @@
-"""Generate three *fragmented* weekly sources (the real-world pain: no single
-source of truth) so the report builder has something to unify."""
+"""Scenario: Driftwood — a Melbourne D2C homewares brand running paid media on
+Google & Meta. Three *fragmented* weekly sources (the real pain: no single
+source of truth) split by channel. All figures in AUD."""
 from pathlib import Path
 
 import numpy as np
@@ -7,6 +8,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data"
+CHANNELS = ["Google Ads", "Meta Ads"]
 
 
 def main(weeks: int = 26, seed: int = 7) -> None:
@@ -14,20 +16,31 @@ def main(weeks: int = 26, seed: int = 7) -> None:
     DATA.mkdir(parents=True, exist_ok=True)
     wk = pd.date_range("2025-07-07", periods=weeks, freq="W-MON").strftime("%Y-%m-%d")
 
-    sessions = rng.integers(8000, 15000, weeks) + np.arange(weeks) * 120
-    pd.DataFrame({"week": wk, "sessions": sessions,
-                  "bounce_rate": np.round(rng.uniform(.35, .6, weeks), 3)}
-                 ).to_csv(DATA / "web_analytics.csv", index=False)
+    ga, orders, spend = [], [], []
+    # Google converts better/cheaper; Meta drives volume but weaker ROAS
+    profile = {"Google Ads": dict(sess=(3000, 6000), cvr=(.020, .035), aov=(80, 140), cpc=(1.1, 2.0)),
+               "Meta Ads":   dict(sess=(5000, 9000), cvr=(.008, .018), aov=(60, 110), cpc=(0.6, 1.2))}
+    for ch in CHANNELS:
+        p = profile[ch]
+        for i, w in enumerate(wk):
+            sessions = int(rng.integers(*p["sess"]) + i * 40)
+            cvr = rng.uniform(*p["cvr"])
+            n_orders = max(1, int(sessions * cvr))
+            aov = rng.uniform(*p["aov"])
+            revenue = round(n_orders * aov, 2)
+            cpc = rng.uniform(*p["cpc"])
+            ad_spend = round(sessions * cpc, 2)
+            ga.append((w, ch, sessions))
+            orders.append((w, ch, n_orders, revenue))
+            spend.append((w, ch, ad_spend))
 
-    leads = (sessions * rng.uniform(.03, .06, weeks)).astype(int)
-    qualified = (leads * rng.uniform(.4, .7, weeks)).astype(int)
-    pd.DataFrame({"week": wk, "leads": leads, "qualified": qualified}
-                 ).to_csv(DATA / "crm_leads.csv", index=False)
-
-    pd.DataFrame({"week": wk, "spend_usd": np.round(rng.uniform(4000, 9000, weeks), 2)}
-                 ).to_csv(DATA / "campaign_spend.csv", index=False)
-
-    print(f"Generated 3 fragmented sources x {weeks} weeks -> {DATA}")
+    pd.DataFrame(ga, columns=["week", "channel", "sessions"]).to_csv(
+        DATA / "ga4_sessions.csv", index=False)
+    pd.DataFrame(orders, columns=["week", "channel", "orders", "revenue_aud"]).to_csv(
+        DATA / "orders.csv", index=False)
+    pd.DataFrame(spend, columns=["week", "channel", "spend_aud"]).to_csv(
+        DATA / "ad_spend.csv", index=False)
+    print(f"Generated 3 fragmented sources x {weeks} weeks x {len(CHANNELS)} channels -> {DATA}")
 
 
 if __name__ == "__main__":
